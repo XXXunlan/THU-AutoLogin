@@ -2,7 +2,7 @@
 
 面向 Windows 平台 Microsoft Edge 的清华统一身份认证自动登录扩展（v1.4.0）。打开 Info 或网络学堂时自动发起登录并完成认证，优先使用 Edge 自动填充，可选搭配 Windows DPAPI 本机组件在密码框为空时补填。
 
-> 开发者文档：[架构与交接](docs/HANDOFF.md) · [测试与验收](docs/TESTING.md) · [AI 接手约束](AGENTS.md)
+> 开发者文档：[架构说明](docs/ARCHITECTURE.md) · [测试与验收](docs/TESTING.md)
 
 ## 功能特性
 
