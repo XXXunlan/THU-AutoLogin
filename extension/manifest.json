@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "清华统一登录助手",
+  "version": "1.3.1",
+  "description": "支持清华信息门户、网络学堂和自选校内系统。优先使用 Edge 自动填充，可选 Windows 本机加密保存。",
+  "permissions": [
+    "storage", "nativeMessaging"
+  ],
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_title": "清华统一登录助手",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://learn.tsinghua.edu.cn/*",
+        "https://id.tsinghua.edu.cn/f/login*",
+        "https://id.tsinghua.edu.cn/do/off/ui/auth/login/form/*"
+      ],
+      "js": [
+        "page.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

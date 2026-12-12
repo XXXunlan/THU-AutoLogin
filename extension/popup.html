@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>清华统一登录助手</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;width:305px;color:#282336;font:14px/1.6 "Microsoft YaHei",sans-serif;background:#faf9fc;padding:20px}
+header,footer{display:flex;align-items:center;gap:10px}strong{font-size:16px}
+section{margin:18px 0;background:white;padding:16px;border:1px solid #e9e3ef;border-radius:14px}
+h1{font-size:15px;margin:0 0 5px;color:#603990}
+p{font-size:13px;color:#60596e;margin:0}
+button{border:0;padding:9px 14px;font:inherit;cursor:pointer;border-radius:9px;color:#5e3489;background:#ede6f6}
+button:hover{filter:brightness(.95)}
+#open,#info{background:#623897;color:white;flex:1}
+details{margin-top:16px;color:#603990;font-size:13px}
+summary{cursor:pointer}
+textarea{width:100%;margin:9px 0;resize:vertical;border:1px solid #d6cbe3;border-radius:8px;padding:8px;font:inherit}
+#result{margin-left:8px;color:#55446b}
+</style>
+<header><img src="icon48.png" width="32" alt=""><strong>清华统一登录助手</strong></header>
+<section><h1>正在读取状态</h1><p></p></section>
+<footer><button id="toggle" disabled>暂停</button><button id="open">学堂 ↗</button><button id="info">Info ↗</button></footer>
+<style>
+input{box-sizing:border-box;width:100%;margin:5px 0;padding:9px;border:1px solid #d6cbe3;border-radius:8px;font:inherit}
+#vaultStatus{padding:8px 0}
+</style>
+<details id="vault"><summary>本机账号 · Windows 加密</summary>
+<p id="vaultStatus" role="status">正在连接本机组件…</p>
+<p>只在允许的清华认证页使用。此 Windows 用户可自动登录，请勿在共用账号下保存。</p>
+<input id="user" autocomplete="off" maxlength="128" placeholder="学号或用户名" aria-label="学号或用户名">
+<input id="password" type="password" autocomplete="new-password" maxlength="512" placeholder="统一认证密码" aria-label="统一认证密码">
+<button id="store" disabled>保存并启用</button> <button id="forget">清除本机账号</button>
+</details>
+<details><summary>自动登录的校内系统</summary>
+<p>已启用统一登录首页、网络学堂和清华大学信息门户。其他系统请按认证页「您即将登录」后的完整名称填写，每行一个。</p>
+<textarea rows="3" maxlength="1000" aria-label="其他系统名称" placeholder="输入业务名称"></textarea>
+<button id="save">保存</button><span id="result" role="status"></span></details>
+<script src="popup.js"></script>
+</html>

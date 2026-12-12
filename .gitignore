@@ -1,0 +1,18 @@
+node_modules/
+*.zip
+# Local configuration and generated files
+.env
+.env.*
+*.log
+*.exe
+*.pdb
+*.dll
+*.user
+*.pem
+*.key
+*.pfx
+host.json
+Allowed.cs
+__pycache__/
+.vscode/
+.idea/
