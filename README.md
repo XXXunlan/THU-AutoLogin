@@ -1,45 +1,60 @@
-# 清华统一登录助手 1.3.1
+# 清华统一登录助手 (THU AutoLogin)
 
-Windows 上的 Edge 扩展，支持清华统一账号、Info 和网络学堂。可选用当前 Windows 用户的 DPAPI 保存账号。当前版本只在前台页面自动操作。
+面向 Windows 平台 Microsoft Edge 的清华统一身份认证自动登录扩展（v1.4.0）。打开 Info 或网络学堂时自动发起登录并完成认证，优先使用 Edge 自动填充，可选搭配 Windows DPAPI 本机组件在密码框为空时补填。
 
-[技术交接](docs/HANDOFF.md) · [回归测试](docs/TESTING.md) · [模型接手入口](AGENTS.md)
+> 开发者文档：[架构与交接](docs/HANDOFF.md) · [测试与验收](docs/TESTING.md) · [AI 接手约束](AGENTS.md)
 
-## 首次安装
+## 功能特性
 
-1. 将仓库克隆到固定位置。在 Edge 打开 edge://extensions/ ，启用开发人员模式，选择「加载解压缩的扩展」，指定仓库内的 extension 目录。
-2. 若只用 Edge 自动填充，可跳过本机组件。若需要在密码框为空时补填，在仓库根目录的 PowerShell 中运行下面的命令。同一 Windows 用户只需注册一份，已有正常安装时不必重复操作。
+- **网站界面自动发起登录**：前台打开 Info 公开首页（含学生版）或网络学堂登录页/登录超时页时，自动触发登录流程并跳转完成统一认证，无需手动点击「登录」。
+- **统一认证页自动填充与提交**：支持业务认证页（默认内置「清华大学信息门户」「网络学堂2018」，可在弹窗按完整业务名追加其他校内系统）与独立登录页（`id.tsinghua.edu.cn/f/login`）。
+- **Edge 优先 + 可选本机 DPAPI 补填**：若 Edge 已完成自动填充直接提交；约 1.2 秒后密码仍为空时，仅在核对官方密码表单与账号一致后调用本机加密凭据补填。
+- **防误触与安全边界**：仅在前台聚焦顶层页面运行；出现验证码、报错、账号不一致或用户手动输入时立即停手；Info/学堂点击退出后自动跳过本标签 15 秒内首次返回登录页；各业务独立 15 秒防重复冷却；弹窗支持随时暂停或清除本机账号。
 
-~~~powershell
-.\native\install.ps1
+## 安装与使用
+
+### 1. 加载扩展
+
+1. 将仓库克隆到固定目录（后续**请勿移动目录**，否则扩展 ID 会变化）。
+2. 在 Edge 打开 `edge://extensions/`，开启「开发人员模式」。
+3. 点击「加载解压缩的扩展」，选择仓库内的 `extension` 目录。
+
+### 2. 可选：启用本机加密账号（Windows DPAPI）
+
+如果仅使用 Edge 自带密码自动填充，可跳过此步。若希望在密码框为空时自动补填：
+
+1. 在仓库根目录的 PowerShell 中运行（依赖 Windows PowerShell 与 .NET Framework 4.x，同一 Windows 用户只需注册一次）：
+
+   ```powershell
+   .\native\install.ps1
+   node native/test.mjs
+   ```
+
+2. 在 `edge://extensions/` 重新加载扩展。
+3. 点击工具栏扩展图标，在「本机账号 · Windows 加密」中输入学号和密码并点击「保存并启用」，提示「已加密保存」即可。
+
+> 若弹窗显示「未连接本机组件」或移动过仓库目录，重新运行 `.\native\install.ps1` 并重载扩展即可。
+
+### 3. 日常使用
+
+- 直接在前台打开 `https://info.tsinghua.edu.cn/` 或 `https://learn.tsinghua.edu.cn/` 即可自动完成登录。
+- 如需支持其他使用清华统一认证的校内系统，在弹窗「自动登录的校内系统」中逐行填写认证页「您即将登录」后的完整系统名称并保存。
+- 点击弹窗「暂停」可全局停用自动登录；点击「清除本机账号」仅清除扩展保存的密文，不影响 Edge 自身保存的密码。
+
+## 安全与隐私
+
+- **最小权限范围**：仅注入 `info.tsinghua.edu.cn`、`learn.tsinghua.edu.cn` 及 `id.tsinghua.edu.cn` 指定登录路径，不扩展至通配校内域名。
+- **本地加密与隔离**：使用 Windows DPAPI（`CurrentUser`）加密，密文仅存于受信任扩展上下文的 `storage.local`；本机组件通过 Native Messaging 标准输入输出通信，不监听端口、不联网、不落盘明文。
+- **使用提醒**：DPAPI `CurrentUser` 无法隔离同一 Windows 账户下的其他程序，请仅在个人设备保存本机账号。
+
+## 开发与测试
+
+日常使用无需 Node.js。开发测试环境使用 Node.js 24：
+
+```powershell
+npm ci --ignore-scripts --no-audit --no-fund
+node --test extension.test.mjs
 node native/test.mjs
-~~~
+```
 
-3. 重新加载扩展，按下面的步骤保存账号。日常使用不需要安装 npm 依赖。更新时在原目录拉取代码并重新加载扩展，若本机组件源码有变更，另需重新运行安装脚本。
-
-## 本机设置
-
-扩展目录为 extension。Windows 本机组件安装在当前用户的 %LOCALAPPDATA%\THU-Login-Design\host。请勿移动扩展目录。Edge 重新加载扩展后，在工具栏打开「清华统一登录助手」，在「本机账号」输入学号和密码，点「保存并启用」。看到「已加密保存」后关闭弹窗，重新打开 Info 或网络学堂。无需把密码提供给任何人。这个提示只确认本机加解密成功，账号是否正确由清华网站验证。
-
-如弹窗显示未连接，请核对显示的 ID 是否等于 host.json 允许的扩展 ID。若移动过目录，需从本目录重新运行 native/install.ps1 编译并注册本机组件，随后在 Edge 重新加载。安装脚本只注册当前 Windows 用户，不更改浏览器安全设置。安装依赖 Windows .NET Framework 4.x 和 PowerShell。
-
-## 使用
-
-- 在前台打开 https://info.tsinghua.edu.cn/ 或 https://learn.tsinghua.edu.cn/ 。学堂公开页有额外的自动点击登录功能。其他系统请先进入统一认证页。
-- 独立登录页 https://id.tsinghua.edu.cn/f/login 使用独立表单检查。在其他 id.tsinghua.edu.cn 指定登录路径，扩展核对「您即将登录」标题。内置名称为「清华大学信息门户」「网络学堂2018」。在弹窗「自动登录的校内系统」中可逐行填写其他可信系统的完整名称。保存后重新打开目标网站。仅支持相同页面结构的密码登录。
-- Edge 已自动填好密码时优先用 Edge。若约 1.2 秒后仍为空，扩展仅在核对了清华密码表单及已有账号后使用本机账号。若选择了其他账号、开始手动输入、需要扫码或验证，扩展停止使用本机凭据。未设置本机账号时可以选择 Edge 保存的密码，最长等待约 45 秒。
-- 扩展图标提供暂停和恢复。点击学堂「退出登录」后只跳过本标签 15 秒内第一次到达的学堂登录页。其他系统退出前如希望保持退出，请先暂停。
-- 新打开的前台认证页可以接替等待中的页面，每个页面最多尝试提交一次。同一业务刚提交后有 15 秒防重复间隔。学堂「全部课程内容」可确认成功。扩展不读取 Info 等其他业务网站，最终结果看目标页面。
-
-## 本机数据
-
-Windows DPAPI 使用 CurrentUser 范围。扩展将加密数据存入本地 storage.local，限制内容脚本直接读取。Windows 当前用户下运行的其他程序也可能解密本机数据，仅在个人电脑使用。扩展和组件不记录密码，不在命令行传密码。Edge 与组件使用标准输入输出交换消息。扩展按需取回明文用于填入清华表单。组件不联网，也没有后台常驻服务。
-
-如需停用本机保管，点击「清除本机账号」。这是清除扩展内保存的密文，不会删除 Edge 的密码。要完全停用自动登录可点「暂停」。本机组件注册位置为 HKCU\Software\Microsoft\Edge\NativeMessagingHosts\cn.thu.local_login。
-
-## 验证
-
-运行 npm ci --ignore-scripts 后执行 node --test decision.test.mjs extension.test.mjs。decision 是初期模型，实际代码位于 extension。extension.test.mjs 使用 jsdom 与模拟 API。node native/test.mjs 用随机数据验证已安装组件的来源限制、加解密和损坏密文拒绝。真实网站登录需另行确认。
-
-## 2026-12-12 实机验收
-
-1.3.1 在 Edge 前台测试，每次先在统一账号设置点击退出。独立登录页进入账号设置，Info 业务认证页进入我的工作台，网络学堂在本站也退出后经过「网络学堂2018」认证页返回学生首页，出现全部课程内容。三次均未手动填写或提交。未区分实际使用 Edge 填充还是本机保管。已打开但未刷新的旧标签可能仍显示之前的页面。锁屏和后台自动登录未验证。
+详细验收步骤与基线见 [docs/TESTING.md](docs/TESTING.md)。

@@ -256,3 +256,102 @@ test('Info and independent portal can run in succession',async()=>{
   const m=withVault();assert.equal(await m.page(id,real),1);
   assert.equal(await m.page(direct,directForm),1);
 });
+
+const infoUrl='https://info.tsinghua.edu.cn/f/info/xxfb_fg/xnzx/index';
+const infoStuUrl='https://info.tsinghua.edu.cn/f/info/xxfb_fg/xnzx/stu/index';
+const infoWorkUrl='https://info.tsinghua.edu.cn/f/info/gxfw_fg/common/index';
+const infoLandingHtml='<div class="top"><div id="subnavmini" hidden><div class="tab"><div class="onload"><span class="dehmil">登录 </span></div></div></div><div class="tab"><div class="tab_line"><a class="onload"><i class="icon"></i><span class="dehmil">登录 </span></a></div></div></div>';
+const infoNarrowHtml='<div class="top"><div id="subnavmini"><div class="tab"><div class="onload"><span class="dehmil">登录 </span></div></div></div><div class="tab"><div class="tab_line" hidden><a class="onload"><span class="dehmil">登录 </span></a></div></div></div>';
+const infoSignedInHtml='<input type="hidden" id="userLoginedTag" value="1"><div class="tab active"><div class="tab_line"><a class="onload">登录</a><a id="logout">退出</a></div></div>';
+const learnExpiredHtml='<title>登录超时</title><div class="bground"><p class="infoo">您未登录或登录失效</p><p class="re_log"><a class="chongxin" onclick="top.document.location=\'/\'">登录网络学堂</a></p></div>';
+
+test('manifest matches exact Info, Learn and ID origins only',()=>{
+  const m=JSON.parse(read('manifest.json'));
+  assert.ok(m.content_scripts[0].matches.includes('https://info.tsinghua.edu.cn/*'));
+  assert.ok(m.content_scripts[0].matches.includes('https://learn.tsinghua.edu.cn/*'));
+  assert.ok(!m.content_scripts[0].matches.some(p=>p.includes('*.tsinghua.edu.cn')));
+});
+for(const url of [infoUrl,infoStuUrl,'https://info.tsinghua.edu.cn/']) test('Info landing auto-clicks login on '+url,async()=>{
+  const m=withVault();
+  assert.equal(await m.page(url,infoLandingHtml),1);
+  assert.equal(m.session.status,'starting');
+  assert.equal(m.session.flow.service,'清华大学信息门户');
+  assert.equal(await m.page(id,real,{autofill:false}),1);
+  assert.equal(m.session.status,'sent');
+  assert.equal(await m.page(infoWorkUrl,infoSignedInHtml),0);
+  assert.equal(m.session.status,'success');
+  assert.equal(m.session.flow,null);
+});
+test('Info narrow viewport falls back to #subnavmini .onload',async()=>{
+  const m=mock();
+  assert.equal(await m.page(infoUrl,infoNarrowHtml),1);
+  assert.equal(m.session.flow.service,'清华大学信息门户');
+});
+test('Info existing SSO goes straight to signed-in page',async()=>{
+  const m=mock();
+  assert.equal(await m.page(infoUrl,infoLandingHtml),1);
+  assert.equal(await m.page(infoWorkUrl,infoSignedInHtml),0);
+  assert.equal(m.session.status,'success');
+  assert.equal(m.session.flow,null);
+});
+test('Info already signed in never clicks login',async()=>{
+  const m=mock();
+  assert.equal(await m.page(infoUrl,infoSignedInHtml),0);
+  assert.equal(m.session.status,'success');
+});
+test('Info detail page does not auto-click login',async()=>{
+  const m=mock();
+  assert.equal(await m.page('https://info.tsinghua.edu.cn/f/info/xxfb_fg/xnzx/template/detail?xxid=1',infoLandingHtml),0);
+  assert.equal(m.session.flow,undefined);
+});
+test('Info logout skips one Info landing without blocking Learn',async()=>{
+  const m=mock();
+  await m.send('logout',infoWorkUrl,1,'d1',{},'清华大学信息门户');
+  assert.equal(m.session.status,'logout');
+  assert.equal(await m.page(infoUrl,infoLandingHtml),0);
+  assert.equal(await m.page(learn,landing,{tab:2}),1);
+  m.advance();
+  assert.equal(await m.page(infoUrl,infoLandingHtml),1);
+});
+test('Info landing loop and cross-service isolation',async()=>{
+  const m=withVault();
+  assert.equal(await m.page(infoUrl,infoLandingHtml),1);
+  assert.equal(await m.page(infoUrl,infoLandingHtml),0);
+  assert.equal(m.session.status,'failed');
+  const m2=withVault();
+  assert.equal(await m2.page(infoUrl,infoLandingHtml),1);
+  assert.equal(await m2.page(id,form),0);
+});
+test('per-service cooldown isolates Info and Learn',async()=>{
+  const m=withVault();
+  assert.equal(await m.page(id,real,{autofill:false}),1);
+  assert.equal(await m.page(infoUrl,infoLandingHtml),0);
+  assert.equal(await m.page(learn,landing,{tab:2}),1);
+  assert.equal(await m.page(id,form,{tab:2}),1);
+  assert.equal(await m.page(id,real,{autofill:false}),0);
+});
+for(const url of [home,'https://learn.tsinghua.edu.cn/f/wlxt/index/course/student/course?wlkcid=1'])
+  test('Learn expired page relogins seamlessly from '+url,async()=>{
+    const m=withVault();
+    assert.equal(await m.page(url,learnExpiredHtml),1);
+    assert.equal(m.session.flow.phase,'relogin');
+    assert.equal(await m.page(learn,landing),1);
+    assert.equal(m.session.flow.phase,'start');
+    assert.equal(await m.page(id,form),1);
+    assert.equal(await m.page(home,success),0);
+    assert.equal(m.session.status,'success');
+  });
+test('Learn expired page refuses loop, logout skip, pause and untrusted onclick',async()=>{
+  const m=mock();
+  assert.equal(await m.page(home,learnExpiredHtml),1);
+  assert.equal(await m.page(home,learnExpiredHtml),0);
+  assert.equal(m.session.status,'failed');
+  const m2=mock();
+  await m2.send('logout',home);
+  assert.equal(await m2.page(home,learnExpiredHtml),0);
+  const m3=mock();
+  m3.local.paused=true;
+  assert.equal(await m3.page(home,learnExpiredHtml),0);
+  assert.equal(await m3.page(infoUrl,infoLandingHtml),0);
+  assert.equal(await mock().page(home,learnExpiredHtml.replace("location='/'","location='https://example.org/'")),0);
+});

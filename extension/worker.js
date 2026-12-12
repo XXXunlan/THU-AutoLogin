@@ -21,12 +21,21 @@ async function toggle(paused) {
   await session.set({skip:null});
   await update(paused ? 'paused' : 'ready');
 }
+async function getLastSent() {
+  const {lastSent} = await session.get('lastSent');
+  if (!lastSent || typeof lastSent !== 'object') return {};
+  const now = Date.now();
+  if (typeof lastSent.service === 'string') return lastSent.until > now ? {[lastSent.service]: lastSent.until} : {};
+  const fresh = {};
+  for (const [k, v] of Object.entries(lastSent)) if (v > now) fresh[k] = v;
+  return fresh;
+}
 async function handle(kind, sender, service) {
   const {paused} = await local.get({paused:false});
   const {flow, status} = await session.get(['flow','status']);
   const live = flow && Date.now() < flow.until;
   if (sender.url === chrome.runtime.getURL('popup.html')) {
-    if (kind === 'reset') {await session.set({lastSent:null});await toggle(false);}
+    if (kind === 'reset') {await session.set({lastSent:{}});await toggle(false);}
     if (kind === 'toggle') await toggle(!paused);
     if (kind === 'info') await chrome.tabs.create({url:'https://info.tsinghua.edu.cn/'});
     if (kind === 'open') await chrome.tabs.create({url:'https://learn.tsinghua.edu.cn/'});
@@ -36,33 +45,59 @@ async function handle(kind, sender, service) {
   }
   if (sender.frameId !== 0 || !sender.tab || !sender.url) return;
   const u = new URL(sender.url), tab = sender.tab.id;
+  const info = u.origin === 'https://info.tsinghua.edu.cn';
   const learn = u.origin === 'https://learn.tsinghua.edu.cn';
   const direct = u.origin==='https://id.tsinghua.edu.cn' && /^\/f\/login\/?$/.test(u.pathname);
   const auth = direct || u.origin === 'https://id.tsinghua.edu.cn' &&
     /^\/do\/off\/ui\/auth\/login\/form\/[a-zA-Z0-9_-]+(?:\/0)?\/?$/.test(u.pathname);
-  if (learn && kind === 'logout') {
-    await session.set({skip:{tab,until:Date.now()+15000}});
+  const infoLanding = info && /^\/(?:f\/login|f\/info\/xxfb_fg\/xnzx(?:\/stu)?\/index)?\/?$/.test(u.pathname);
+  const learnLanding = learn && ['/', '/f/login','/f/login/'].includes(u.pathname);
+  const learnExpired = learn && u.pathname.startsWith('/f/wlxt/');
+  const siteService = learn ? '网络学堂2018' : info ? '清华大学信息门户' : '';
+  if ((learn || info) && kind === 'logout') {
+    const sent = await getLastSent();
+    delete sent[siteService];
+    await session.set({skip:{tab,service:siteService,until:Date.now()+15000},lastSent:sent});
     if (!paused && (!live || flow.tab===tab)) await update('logout');
     return;
   }
   if (paused) return;
-  if (learn && u.pathname === home && kind === 'success') {
+  if (((learn && u.pathname === home) || info) && kind === 'success') {
     if (!live || flow.tab === tab) await update('success');
     return;
   }
   if (!sender.tab.active) return;
-  if (learn && ['/', '/f/login','/f/login/'].includes(u.pathname) && kind === 'start') {
+  if (learnExpired && kind === 'relogin') {
     const {skip}=await session.get('skip');
-    if (skip?.tab===tab && skip.until>Date.now()) {
+    if (skip?.tab===tab && (!skip.service || skip.service===siteService) && skip.until>Date.now()) {
       await session.set({skip:null});
       return;
     }
-    if (live && (flow.phase==='start' || flow.phase==='blocked' && !flow.doc ||
-        flow.phase==='sent' && flow.service==='网络学堂2018')) {
+    const sent = await getLastSent();
+    if (sent[siteService] > Date.now()) return;
+    if (live && (['relogin','start'].includes(flow.phase) || flow.phase==='blocked' && !flow.doc ||
+        flow.phase==='sent' && flow.service===siteService)) {
       if (flow.tab === tab) await update('failed',{...flow,phase:'blocked'});
       return;
     }
-    await update('starting',{tab, until:Date.now()+ttl, phase:'start'});
+    await update('starting',{tab, until:Date.now()+ttl, phase:'relogin', service:siteService});
+    return true;
+  }
+  if ((learnLanding || infoLanding) && kind === 'start') {
+    const {skip}=await session.get('skip');
+    if (skip?.tab===tab && (!skip.service || skip.service===siteService) && skip.until>Date.now()) {
+      await session.set({skip:null});
+      return;
+    }
+    const sent = await getLastSent();
+    if (sent[siteService] > Date.now()) return;
+    const continuing = live && flow.phase==='relogin' && flow.tab===tab && flow.service===siteService;
+    if (live && !continuing && (['relogin','start'].includes(flow.phase) || flow.phase==='blocked' && !flow.doc ||
+        flow.phase==='sent' && flow.service===siteService)) {
+      if (flow.tab === tab) await update('failed',{...flow,phase:'blocked'});
+      return;
+    }
+    await update('starting',{tab, until:Date.now()+ttl, phase:'start', service:siteService});
     return true;
   }
   if (!auth) return;
@@ -70,10 +105,10 @@ async function handle(kind, sender, service) {
   if (kind === 'inspect') {
     // A fresh foreground document can supersede a waiting tab. A committed
     // submission remains protected even when another site takes the foreground.
-    const {lastSent} = await session.get('lastSent');
-    if (lastSent?.service===service && lastSent.until>Date.now()) return;
+    const sent = await getLastSent();
+    if (sent[service] > Date.now()) return;
     if (live && (flow.doc===sender.documentId && flow.tab===tab ||
-        flow.phase==='start' && (service==='网络学堂2018' ? flow.tab!==tab : flow.tab===tab) ||
+        ['start','relogin'].includes(flow.phase) && (flow.service===service ? flow.tab!==tab : flow.tab===tab) ||
         flow.phase==='blocked' && !flow.doc && flow.tab===tab)) return;
     if (!await approved(service)) return;
     await update('waiting',{tab,until:Date.now()+ttl,phase:'form',doc:sender.documentId,service});
@@ -92,7 +127,9 @@ async function handle(kind, sender, service) {
   if (['manual','mismatch','challenge','missing','hostError','unknownForm'].includes(kind))
     return update(kind,{...flow,phase:'blocked'});
   if (kind === 'submit' && service === flow.service && await approved(service)) {
-    await session.set({lastSent:{service,until:Date.now()+15000}});
+    const sent = await getLastSent();
+    sent[service] = Date.now() + 15000;
+    await session.set({lastSent:sent});
     await update('sent',{...flow,phase:'sent'});
     return true;
   }
