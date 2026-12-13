@@ -58,3 +58,7 @@ node native/test.mjs
 ```
 
 详细验收步骤与基线见 [docs/TESTING.md](docs/TESTING.md)。
+
+## 许可证
+
+本项目基于 [MIT License](LICENSE) 开源。
